@@ -84,6 +84,34 @@ export async function hiveRequest<T>(path: string, opts: RequestOptions = {}): P
   return (await res.json()) as T;
 }
 
+export interface ProbeResult {
+  /** 0 when the request never got an answer. */
+  status: number;
+  ms: number;
+  body: string;
+}
+
+/** One GET, reported as it came back (status, time, body), for the live calls page. The key is sent only when the operation needs it. */
+export async function probeHive(path: string, isPublic: boolean): Promise<ProbeResult> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'Hive-Version': HIVE_API_VERSION };
+  const token = !isPublic && tokenProvider ? await tokenProvider() : null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const t0 = performance.now();
+  try {
+    const res = await fetch(BASE + path, { headers, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    let body = text;
+    try {
+      body = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      /* not JSON */
+    }
+    return { status: res.status, ms: Math.round(performance.now() - t0), body: body.length > 4000 ? `${body.slice(0, 4000)}\n…` : body };
+  } catch {
+    return { status: 0, ms: Math.round(performance.now() - t0), body: '' };
+  }
+}
+
 /* ---------- the public operations, live today ---------- */
 
 export interface HiveHealth {

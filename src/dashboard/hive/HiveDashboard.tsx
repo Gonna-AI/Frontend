@@ -38,6 +38,7 @@ import { GraphView } from "./graph";
 import { useLayout } from "./layout";
 import { MachineDetail, MachinesView } from "./machines";
 import ModuleView from "./modules";
+import LiveCalls from "./workspace/LiveCalls";
 import ResourceScreen from "./workspace/ResourceScreen";
 import { SCREENS } from "./workspace/registry";
 import { NAV, MODULE_SECTIONS, NAV_PRIMARY, isHub, sectionOf } from "./nav";
@@ -345,6 +346,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
   else if (section === "admin")
     view = <AdminView area={second ?? "tenant"} go={go} />;
   else if (section === "activity") view = <ActivityView />;
+  else if (section === "live") view = <LiveCalls />;
   else if (section === "settings")
     view = (
       <SettingsView
@@ -405,6 +407,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
   const modern =
     section === "" ||
     section === "admin" ||
+    section === "live" ||
     isHub(section) ||
     (section !== null && section in SCREENS) ||
     (section !== null &&

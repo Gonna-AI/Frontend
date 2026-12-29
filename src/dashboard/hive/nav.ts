@@ -54,6 +54,7 @@ export interface NavItem {
 }
 
 export const NAV: Record<string, NavItem> = {
+  live: { id: 'live', title: 'Live calls', icon: Activity, keywords: 'api requests try run endpoints latency key', terms: 'anfragen ausprobieren schnittstelle schlüssel', about: 'Call the HIVE API and see each answer: status, time and data.', spec: 'API-GOV' },
   '': { id: '', title: 'Home', icon: Home, keywords: 'overview dashboard attention', terms: 'start übersicht', about: 'What is wrong, what is waiting for you, how the plant is doing.', spec: 'APP-HOME' },
   machines: { id: 'machines', title: 'Machines', icon: Cpu, keywords: 'assets equipment lines state', terms: 'maschinen anlagen', about: 'Every machine by area and line, with the age of each state.', spec: 'APP-MACHINE' },
   alarms: { id: 'alarms', title: 'Alarms', icon: Bell, keywords: 'alerts faults incidents', terms: 'alarme störungen', about: 'Open alarms by priority, and the incidents they roll up into.', spec: 'TEL-ALARM' },
@@ -172,7 +173,7 @@ const SECTION_LIST: SectionDef[] = [
       { id: 'people', title: 'People and access', ids: ['admin', 'people', 'security'] },
       { id: 'data', title: 'Data and compliance', ids: ['privacy', 'compliance', 'data'] },
       { id: 'account', title: 'Account', ids: ['billing', 'status', 'activity'] },
-      { id: 'dev', title: 'Developer', ids: ['developer', 'api'] },
+      { id: 'dev', title: 'Developer', ids: ['developer', 'api', 'live'] },
     ],
   },
 ];
