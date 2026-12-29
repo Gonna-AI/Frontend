@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { FROM_API } from '../workspace/screens/live';
 import { hasHiveCredentials, hiveRequest, HiveProblem } from './client';
 
 /** A record shown by the dashboard. Every HIVE object has an `id` with its type prefix. */
@@ -78,7 +79,7 @@ export function useResource<T extends Row>(def: ResourceDef<T>): ResourceState<T
     setLoading(true);
     hiveRequest<{ data: Record<string, unknown>[] }>(def.path, { query: { limit: 100 }, signal: ctrl.signal })
       .then((page) => {
-        const map = defRef.current.fromApi ?? ((o: Record<string, unknown>) => o as T);
+        const map = defRef.current.fromApi ?? (FROM_API[def.path] as ((o: Record<string, unknown>) => T) | undefined) ?? ((o: Record<string, unknown>) => o as T);
         setRows(page.data.map(map));
         setSource('live');
       })

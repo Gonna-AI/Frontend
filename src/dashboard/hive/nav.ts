@@ -164,16 +164,16 @@ const SECTION_LIST: SectionDef[] = [
     id: 'connectivity', title: 'Connectivity', icon: Router, about: 'How the plant connects: gateways, machines and business systems.',
     parts: [
       { id: 'edge', title: 'At the plant', ids: ['gateways', 'fleet', 'discovery'] },
-      { id: 'systems', title: 'Systems', ids: ['connections', 'it-sync', 'plant-model'] },
+      { id: 'systems', title: 'Systems', ids: ['connections', 'it-sync', 'plant-model', 'registry'] },
     ],
   },
   {
     id: 'organization', title: 'Organization', icon: Building2, about: 'People and access, data and compliance, your account and the developer tools.',
     parts: [
-      { id: 'people', title: 'People and access', ids: ['admin', 'people', 'security'] },
+      { id: 'people', title: 'People and access', ids: ['admin', 'people', 'security', 'access'] },
       { id: 'data', title: 'Data and compliance', ids: ['privacy', 'compliance', 'data'] },
-      { id: 'account', title: 'Account', ids: ['billing', 'status', 'activity'] },
-      { id: 'dev', title: 'Developer', ids: ['developer', 'api', 'live'] },
+      { id: 'account', title: 'Account', ids: ['billing', 'plan', 'status', 'activity'] },
+      { id: 'dev', title: 'Developer', ids: ['developer', 'api', 'live', 'api-activity'] },
     ],
   },
 ];

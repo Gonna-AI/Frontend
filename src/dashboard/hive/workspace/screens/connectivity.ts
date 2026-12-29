@@ -83,7 +83,7 @@ export const connections: Screen = {
         { id: 'con_01m71xxcon0000000000000f', name: 'Plant UNS broker', protocol: 'MQTT', endpoint: 'mqtts://uns.musterwerk.local', security: 'TLS + user', gateway: 'hive-gw-es-01', signals: 310, status: 'connected' },
       ]),
       columns: [col.title('name', 'Connection'), col.text('protocol', 'Protocol'), col.id('endpoint', 'Endpoint'), col.muted('security', 'Security'), col.muted('gateway', 'Gateway'), col.num('signals', 'Signals'), col.status('status')],
-      kpis: [count('Connected', is('status', 'connected')), count('Problems', is('status', 'error', 'degraded'), 'Check certificate or network', true), { label: 'Signals ingested', value: (r) => r.reduce((n, x) => n + Number(x.signals), 0) }],
+      kpis: [count('Connected', is('status', 'connected')), count('Problems', is('status', 'error', 'degraded'), 'Check certificate or network', true), { label: 'Signals ingested', value: (r) => (r.some((x) => x.signals !== undefined) ? r.reduce((n, x) => n + Number(x.signals), 0) : '—') }],
       breakdown: { title: 'Signals by protocol', by: 'protocol', sum: 'signals' },
       actions: [{ label: 'Reconnect', icon: RefreshCcw, operation: 'connection_reconnect', when: is('status', 'error', 'degraded'), apply: () => ({ status: 'connected' }), done: 'Reconnect requested' }],
     },

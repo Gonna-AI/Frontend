@@ -298,6 +298,11 @@ function ViewBody<T extends Row>({ view, screenId }: { view: View<T>; screenId: 
             )}
           </div>
         </div>
+        {res.error && (
+          <p role="alert" className="text-destructive text-sm">
+            {res.error.status} · {res.error.detail ?? res.error.title}
+          </p>
+        )}
         {view.note && <p className="rounded-[var(--hx-r-inner,10px)] border bg-muted/40 px-3.5 py-2.5 text-muted-foreground text-xs leading-relaxed">{view.note}</p>}
         {rows.length > 0 && <PresentBody view={view as unknown as View<Row>} rows={rows} present={present} open={setOpenId} searching={q.trim().length > 0} />}
         {rows.length === 0 && <p className="rounded-[var(--hx-r-card,14px)] border border-dashed px-5 py-12 text-center text-muted-foreground text-sm">{t('Nothing found.')}</p>}
