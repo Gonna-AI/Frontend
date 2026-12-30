@@ -11,7 +11,10 @@ import { Textarea } from '@/components/dashboard-ui/textarea';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 
-import { useResource, type Row } from '../api/resource';
+import { useServed } from '../api/client';
+import { useResource, type Row, type Source } from '../api/resource';
+import { ApiCreate, ApiDelete } from './live/ApiWrite';
+import { NotServed } from './live/NotServed';
 import { useT } from '../i18n';
 import { Tabs } from '../modules';
 import { useHive } from '../store';
@@ -64,12 +67,13 @@ function Breakdown<T extends Row>({ view, rows }: { view: View<T>; rows: T[] }) 
   );
 }
 
-function SourceBadge({ source, loading }: { source: 'live' | 'placeholder'; loading: boolean }) {
+function SourceBadge({ source, loading, inApi }: { source: Source; loading: boolean; inApi: boolean }) {
   const t = useT();
+  const label = loading ? t('Loading') : source === 'live' ? t('Live') : source === 'unserved' ? t('Not in the API yet') : inApi ? t('Demo data') : t('Demo data · not in the API yet');
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-muted-foreground text-xs" title={source === 'live' ? t('Read from the HIVE API') : t('Shown until the HIVE API is connected')}>
-      <span className={cn('size-1.5 rounded-full', loading ? 'animate-pulse bg-muted-foreground' : source === 'live' ? 'bg-emerald-500' : 'bg-amber-500')} />
-      {loading ? t('Loading') : source === 'live' ? t('Live') : t('Placeholder')}
+    <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-muted-foreground text-xs">
+      <span className={cn('size-1.5 shrink-0 rounded-full', loading ? 'animate-pulse bg-muted-foreground' : source === 'live' ? 'bg-emerald-500' : source === 'unserved' ? 'bg-muted-foreground' : 'bg-amber-500')} />
+      {label}
     </span>
   );
 }
@@ -133,7 +137,7 @@ function CreateDialog<T extends Row>({ view, onClose, onCreate }: { view: View<T
   );
 }
 
-function DetailSheet<T extends Row>({ view, row, onClose, onAction }: { view: View<T>; row: T; onClose: () => void; onAction: (a: Action<T>) => void }) {
+function DetailSheet<T extends Row>({ view, row, onClose, onAction, extra }: { extra?: React.ReactNode; view: View<T>; row: T; onClose: () => void; onAction: (a: Action<T>) => void }) {
   const t = useT();
   const titleKey = view.titleKey ?? view.columns[0].key;
   const statusCol = view.columns.find((c) => c.kind === 'status' && c.key === view.statusKey) ?? view.columns.find((c) => c.kind === 'status');
@@ -165,6 +169,7 @@ function DetailSheet<T extends Row>({ view, row, onClose, onAction }: { view: Vi
             </div>
           ))}
         </dl>
+        {extra && <div className="mx-4 mb-4">{extra}</div>}
         {actions.length > 0 && (
           <div className="sticky bottom-0 mt-auto flex flex-wrap gap-2 border-t bg-popover px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             {actions.map((a) => {
@@ -204,6 +209,14 @@ function ViewBody<T extends Row>({ view, screenId }: { view: View<T>; screenId: 
   const t = useT();
   const { notify } = useHive();
   const res = useResource(view.resource);
+  const served = useServed();
+  const { path } = view.resource;
+  const inApi = served === null || served.has(`GET ${path}`);
+  // Against the API, the demo actions and fixed figures would be claims about the tenant that nothing backs.
+  const live = res.source !== 'placeholder' && !view.resource.loadPublic;
+  const canCreate = live && served?.has(`POST ${path}`);
+  const canDelete = live && served?.has(`DELETE ${path}/{id}`);
+  const shownView = live ? { ...view, kpis: view.kpis?.filter((k) => k.value.length > 0).map((k) => ({ ...k, sub: typeof k.sub === 'string' ? undefined : k.sub })), actions: [], create: undefined } : view;
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -222,19 +235,21 @@ function ViewBody<T extends Row>({ view, screenId }: { view: View<T>; screenId: 
   const present = presentFor(screenId, view.id);
   const isBoard = present.kind === 'board';
   const breakdownShown = Boolean(view.breakdown) && new Set(res.rows.map((r) => humanize(r[view.breakdown!.by]))).size >= 2;
-  const paired = Boolean(view.kpis?.length && breakdownShown);
+  const paired = Boolean(shownView.kpis?.length && breakdownShown);
 
   const run = (row: T, a: Action<T>) => {
     res.update(row.id, a.apply(row));
     notify(a.done);
   };
 
+  if (res.source === 'unserved') return <NotServed path={path} owner={view.resource.owner} />;
+
   return (
     <div className={cn('flex animate-in flex-col gap-4 fade-in-0 md:gap-6', paired && 'xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]')}>
       {/* On a wide screen the figures and the breakdown sit side by side. On a phone the list comes before the
           breakdown, so what a person came for is not pushed below a chart. */}
       <div className={cn('contents', paired && 'xl:col-start-1 xl:row-start-1 xl:block')}>
-        <Kpis view={view} rows={res.rows} paired={paired} />
+        <Kpis view={shownView} rows={res.rows} paired={paired} />
       </div>
       <div className={cn('order-last md:order-none', paired && 'xl:col-start-2 xl:row-start-1')}>
         <Breakdown view={view} rows={res.rows} />
@@ -287,13 +302,14 @@ function ViewBody<T extends Row>({ view, screenId }: { view: View<T>; screenId: 
             </DropdownMenu>
           )}
           <div className="flex items-center gap-2 sm:ml-auto">
-            <span className="hidden sm:inline-flex">
-              <SourceBadge source={res.source} loading={res.loading} />
+            <span className="inline-flex">
+              <SourceBadge source={res.source} loading={res.loading} inApi={inApi} />
             </span>
-            {view.create && (
+            {canCreate && <ApiCreate path={path} title={view.title} onDone={res.reload} />}
+            {shownView.create && (
               <Button size="sm" onClick={() => setCreating(true)}>
                 <Plus />
-                {view.create.label}
+                {view.create!.label}
               </Button>
             )}
           </div>
@@ -303,11 +319,12 @@ function ViewBody<T extends Row>({ view, screenId }: { view: View<T>; screenId: 
             {res.error.status} · {res.error.detail ?? res.error.title}
           </p>
         )}
+        {res.more && <p className="text-muted-foreground text-xs">{t('Showing the first {n} records.', { n: res.rows.length })}</p>}
         {view.note && <p className="rounded-[var(--hx-r-inner,10px)] border bg-muted/40 px-3.5 py-2.5 text-muted-foreground text-xs leading-relaxed">{view.note}</p>}
         {rows.length > 0 && <PresentBody view={view as unknown as View<Row>} rows={rows} present={present} open={setOpenId} searching={q.trim().length > 0} />}
         {rows.length === 0 && <p className="rounded-[var(--hx-r-card,14px)] border border-dashed px-5 py-12 text-center text-muted-foreground text-sm">{t('Nothing found.')}</p>}
       </div>
-      {open && <DetailSheet view={view} row={open} onClose={() => setOpenId(null)} onAction={(a) => run(open, a)} />}
+      {open && <DetailSheet view={shownView} row={open} onClose={() => setOpenId(null)} onAction={(a) => run(open, a)} extra={canDelete ? <ApiDelete path={path} id={open.id} onDone={() => (setOpenId(null), res.reload())} /> : null} />}
       {creating && (
         <CreateDialog
           view={view}

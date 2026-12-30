@@ -38,6 +38,7 @@ import { NAV, NAV_PRIMARY, NAV_SECTIONS, isHub, sectionOf } from './nav';
 import type { HiveApiState } from './hiveApi';
 import ApiStatus from './workspace/ApiStatus';
 import { useHive, type DetailRef } from './store';
+import { useConnected, useTenantName } from './api/client';
 
 const BASE = '/dashboard/hive';
 
@@ -72,6 +73,13 @@ function linkProps(id: string, go: (s: string) => void, after?: () => void) {
   };
 }
 
+function usePlantName(demo: string): string {
+  const t = useT();
+  const connected = useConnected();
+  const tenant = useTenantName();
+  return connected ? tenant || t('Connected tenant') : demo;
+}
+
 /* ---------- sidebar ---------- */
 
 export function HiveSidebar({
@@ -101,10 +109,14 @@ export function HiveSidebar({
     else if (window.innerWidth < 1024) setSidebarOpen(false);
   };
 
-  const counts: Record<string, number> = {
-    alarms: data.alarms.filter((a) => a.state === 'Open').length,
-    inbox: data.approvals.filter((a) => a.state === 'Pending').length,
-  };
+  const plantName = usePlantName(data.plant.name);
+  const connected = useConnected();
+  const counts: Record<string, number> = connected
+    ? {}
+    : {
+        alarms: data.alarms.filter((a) => a.state === 'Open').length,
+        inbox: data.approvals.filter((a) => a.state === 'Pending').length,
+      };
 
   // The group that holds the current screen is open; the others stay closed until asked.
   const current = sectionOf(section)?.id;
@@ -138,7 +150,7 @@ export function HiveSidebar({
                   <span className="truncate font-semibold" style={{ fontFamily: 'var(--hx-font-head)', fontWeight: 'var(--hx-head-weight)', fontSize: 17 }}>
                     {brand.name}
                   </span>
-                  <span className="truncate text-muted-foreground text-xs">{data.plant.name}</span>
+                  <span className="truncate text-muted-foreground text-xs">{plantName}</span>
                 </span>
               </a>
             </SidebarMenuButton>
@@ -323,6 +335,7 @@ export function SiteHeader({
   const { data, markRead } = useHive();
   const { isMobile } = useSidebar();
   const [bellOpen, setBellOpen] = useState(false);
+  const connected = useConnected();
   const group = section !== null && !isHub(section) ? sectionOf(section) : undefined;
   const openAlarms = data.alarms.filter((a) => a.state === 'Open');
 
@@ -386,7 +399,7 @@ export function SiteHeader({
             <Search />
           </Button>
 
-{isMobile ? (
+{connected ? null : isMobile ? (
             <>
               <Button variant="ghost" size="icon" className="relative" aria-label={`${t('Notifications')}, ${openAlarms.length}`} onClick={() => setBellOpen(true)}>
                 <Bell />
@@ -663,6 +676,7 @@ function MobileDrawer({
   const t = useT();
   const { lang, setLang } = useLang();
   const { data } = useHive();
+  const plantName = usePlantName(data.plant.name);
   const { applied: brand } = useBrand();
   const { setOpenMobile } = useSidebar();
   const close = () => setOpenMobile(false);
@@ -683,7 +697,7 @@ function MobileDrawer({
           <span className="truncate text-lg" style={{ fontFamily: 'var(--hx-font-head)', fontWeight: 'var(--hx-head-weight)' }}>
             {brand.name}
           </span>
-          <span className="truncate text-muted-foreground text-sm">{data.plant.name}</span>
+          <span className="truncate text-muted-foreground text-sm">{plantName}</span>
         </span>
         <button type="button" onClick={close} aria-label={t('Close menu')} className="grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <X className="size-5" />

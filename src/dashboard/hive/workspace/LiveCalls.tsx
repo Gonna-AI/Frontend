@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/dashboard-ui/button';
 
-import { fetchOpenApi, hasHiveCredentials, probeHive, setHiveToken, type ProbeResult } from '../api/client';
+import { connectHive, fetchOpenApi, probeHive, setHiveToken, useConnected, type ProbeResult } from '../api/client';
 import { useT } from '../i18n';
 import { ToneBadge } from '../ui';
 
@@ -26,7 +26,7 @@ export default function LiveCalls() {
   const [results, setResults] = useState<Record<string, ProbeResult>>({});
   const [params, setParams] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [connected, setConnected] = useState(hasHiveCredentials);
+  const connected = useConnected();
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
@@ -62,19 +62,12 @@ export default function LiveCalls() {
     if (!key) return;
     form.reset();
     setProblem('');
-    setHiveToken(() => key);
-    const r = await probeHive('/v1/tenants/current', false);
-    // 403: a valid key that may not read the tenant.
-    if (ok(r) || r.status === 403) setConnected(true);
-    else {
-      setHiveToken(null);
-      setProblem(t('The key was not accepted ({status}).', { status: r.status }));
-    }
+    const refused = await connectHive(key);
+    if (refused) setProblem(t('The key was not accepted ({status}).', { status: refused }));
     setResults({});
   };
   const disconnect = () => {
     setHiveToken(null);
-    setConnected(false);
     setResults({});
   };
 
@@ -113,6 +106,7 @@ export default function LiveCalls() {
               <div className="flex flex-wrap items-center gap-2">
                 <code className="min-w-0 break-all text-sm">{op.path}</code>
                 <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{op.summary}</span>
+                <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
                 {names.map((n) => (
                   <input key={n} value={params[n] ?? ''} onChange={(e) => setParams((p) => ({ ...p, [n]: e.target.value }))} aria-label={n} placeholder={n} className={`${input} w-36`} />
                 ))}
@@ -123,11 +117,12 @@ export default function LiveCalls() {
                   </>
                 )}
                 <Button variant="outline" size="sm" disabled={missing} title={missing ? t('Needs an ID') : undefined} onClick={() => void run(op)}>{t('Run')}</Button>
+                </span>
               </div>
               {r?.body && (
                 <details className="mt-1">
                   <summary className="cursor-pointer text-muted-foreground text-xs">JSON</summary>
-                  <pre className="mt-1 max-h-72 overflow-auto rounded-md bg-muted p-3 text-xs">{r.body}</pre>
+                  <pre className="mt-1 max-h-72 overflow-auto rounded-md bg-muted p-3 text-xs">{r.body.length > 4000 ? `${r.body.slice(0, 4000)}\n…` : r.body}</pre>
                 </details>
               )}
             </li>
