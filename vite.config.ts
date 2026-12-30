@@ -34,7 +34,7 @@ export default defineConfig({
     port: 5173,
     // Same path as production (netlify.toml): the HIVE API without CORS and without its host in the bundle.
     proxy: {
-      '/hive-api': { target: 'https://hive-dev-api.clerktree.com', changeOrigin: true, rewrite: (p) => p.replace(/^\/hive-api/, '') },
+      '/hive-api': { target: process.env.HIVE_API_PROXY ?? 'https://hive-dev-api.clerktree.com', changeOrigin: true, rewrite: (p) => p.replace(/^\/hive-api/, '') },
     },
   },
   build: {

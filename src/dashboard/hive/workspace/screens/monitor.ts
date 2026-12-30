@@ -30,7 +30,7 @@ export const signals: Screen = {
       ]),
       columns: [col.title('name', 'Signal'), col.id('key', 'Key'), col.text('asset', 'Asset'), col.num('value', 'Value'), col.text('unit', 'Unit'), col.muted('limit', 'Limit'), col.status('quality', 'Quality'), col.muted('age', 'Age', false)],
       detail: [{ key: 'source', label: 'Source' }],
-      kpis: [count('Signals', undefined, 'Across 14 machines'), count('Stale', is('quality', 'stale'), 'Older than their interval', true), count('Estimated', is('quality', 'estimated'), 'Retrofit or derived'), { label: 'Ingest rate', value: () => '2,940/s', sub: 'Samples per second, last 5 min' }],
+      kpis: [count('Signals', undefined, 'Across 14 machines'), count('Stale', is('quality', 'stale'), 'Older than their interval', true), count('Estimated', is('quality', 'estimated'), 'Retrofit or derived'), { label: 'Ingest rate', value: (r) => (r.some((x) => x.value !== undefined) ? '2,940/s' : '—'), sub: 'Samples per second, last 5 min' }],
       breakdown: { title: 'Signals by asset', by: 'asset' },
     },
     {

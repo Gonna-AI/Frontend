@@ -1,11 +1,12 @@
 import { ExternalLink, RefreshCcw } from 'lucide-react-dash';
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Button } from '@/components/dashboard-ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/dashboard-ui/popover';
 import { cn } from '@/lib/utils';
 
-import { fetchHiveStatus, hasHiveCredentials, type HiveStatus } from '../api/client';
+import { fetchHiveStatus, useConnected, type HiveStatus } from '../api/client';
 import { useT } from '../i18n';
 
 /** Reads the public health of the HIVE API every minute while the page is visible. */
@@ -39,16 +40,19 @@ function Line({ label, ok, value }: { label: string; ok?: boolean; value: React.
 export default function ApiStatus() {
   const t = useT();
   const [s, recheck] = useHiveStatus();
-  const connected = hasHiveCredentials();
+  const connected = useConnected();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const tone = !s ? 'bg-muted-foreground animate-pulse' : s.reachable && s.ready ? 'bg-emerald-500' : s.reachable ? 'bg-amber-500' : 'bg-red-500';
   const label = !s ? t('Checking API') : s.reachable ? (connected ? t('Live data') : t('API online · demo data')) : t('API offline · demo data');
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="mr-1 hidden h-7 gap-1.5 rounded-full px-2.5 font-normal text-muted-foreground lg:inline-flex">
+        <Button variant="outline" size="sm" className="mr-1 inline-flex h-7 gap-1.5 rounded-full px-2.5 font-normal text-muted-foreground">
           <span className={cn('size-1.5 rounded-full', tone)} />
-          {label}
+          <span className="hidden lg:inline">{label}</span>
+          <span className="lg:hidden">API</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
@@ -70,6 +74,9 @@ export default function ApiStatus() {
             ? t('Screens read your tenant from the HIVE API. Screens whose module is not built yet still show demo data, marked Placeholder.')
             : t('The health and contract above are live. Screens show demo data from the reference plant, marked Placeholder, until this workspace is connected to your HIVE tenant.')}
         </p>
+        <Button size="sm" className="mt-3 w-full" onClick={() => (setOpen(false), navigate('/dashboard/hive/live'))}>
+          {connected ? t('Live calls') : t('Connect a key')}
+        </Button>
         <a className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline" href="https://docs.hive.clerktree.com/reference" target="_blank" rel="noopener noreferrer">
           {t('API reference')}
           <ExternalLink className="size-3" />

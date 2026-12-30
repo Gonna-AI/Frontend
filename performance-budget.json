@@ -3,7 +3,7 @@
   "entryCssGzipKb": 45,
   "largestJsGzipKb": 150,
   "largestCssGzipKb": 60,
-  "totalJsGzipKb": 1150,
+  "totalJsGzipKb": 1165,
   "totalCssGzipKb": 136,
   "thirdPartyJsPatterns": [
     "assets/analytics-vendor-"

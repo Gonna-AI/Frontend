@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { hasHiveCredentials, hiveRequest, HiveProblem } from './client';
+import { FROM_API } from '../workspace/screens/live';
+import { hiveRequest, HiveProblem, useConnected, useServed } from './client';
 
 /** A record shown by the dashboard. Every HIVE object has an `id` with its type prefix. */
 export type Row = { id: string } & Record<string, unknown>;
@@ -26,76 +27,103 @@ export interface ResourceDef<T extends Row = Row> {
   fromApi?: (o: Record<string, unknown>) => T;
 }
 
-export type Source = 'live' | 'placeholder';
+/** `unserved`: a key is connected and the API does not publish this path, so there is nothing true to show. */
+export type Source = 'live' | 'placeholder' | 'unserved';
 
 export interface ResourceState<T extends Row> {
   rows: T[];
   source: Source;
   loading: boolean;
   error?: HiveProblem;
-  /** Applies a change on this page (an action before the API takes it). */
+  /** The API holds more records than were read. */
+  more: boolean;
+  /** Applies a change on this page (the demo records only). */
   update: (id: string, patch: Partial<T>) => void;
   add: (row: T) => void;
   remove: (id: string) => void;
   reload: () => void;
 }
 
+const MAX_PAGES = 5;
+
 /**
- * Reads a resource: from the API when the dashboard holds HIVE credentials, otherwise the placeholder records.
- * A failing call keeps the placeholder visible and reports the problem, so a screen never goes blank.
+ * Reads a resource. Without a key: the demo records. With a key: the API and nothing else, so demo records are
+ * never mixed up with the tenant's own; a path the API does not publish is reported as such.
  */
 export function useResource<T extends Row>(def: ResourceDef<T>): ResourceState<T> {
-  const [rows, setRows] = useState<T[]>(def.fixture);
-  const [source, setSource] = useState<Source>('placeholder');
-  const [loading, setLoading] = useState(false);
+  const connected = useConnected();
+  const served = useServed();
+  const unserved = served !== null && !served.has(`GET ${def.path}`);
+  const [rows, setRows] = useState<T[]>(connected ? [] : def.fixture);
+  const [loading, setLoading] = useState(connected);
   const [error, setError] = useState<HiveProblem | undefined>();
+  const [more, setMore] = useState(false);
+  const [fromPublic, setFromPublic] = useState(false);
   const [tick, setTick] = useState(0);
   const defRef = useRef(def);
   defRef.current = def;
 
   useEffect(() => {
-    setRows(def.fixture);
-    setSource('placeholder');
+    const live = connected && !def.loadPublic;
+    setRows(live ? [] : def.fixture);
     setError(undefined);
+    setMore(false);
+    setFromPublic(false);
+    setLoading(false);
     const ctrl = new AbortController();
     if (def.loadPublic) {
       setLoading(true);
       def
         .loadPublic(ctrl.signal)
         .then((rs) => {
-          if (rs.length) {
+          if (rs.length && !ctrl.signal.aborted) {
             setRows(rs);
-            setSource('live');
+            setFromPublic(true);
           }
         })
         .catch(() => {
           /* the placeholder rows stay */
         })
-        .finally(() => setLoading(false));
+        .finally(() => !ctrl.signal.aborted && setLoading(false));
       return () => ctrl.abort();
     }
-    if (!hasHiveCredentials()) return undefined;
+    if (!connected || unserved) return undefined;
     setLoading(true);
-    hiveRequest<{ data: Record<string, unknown>[] }>(def.path, { query: { limit: 100 }, signal: ctrl.signal })
-      .then((page) => {
-        const map = defRef.current.fromApi ?? ((o: Record<string, unknown>) => o as T);
-        setRows(page.data.map(map));
-        setSource('live');
+    const map = defRef.current.fromApi ?? (FROM_API[def.path] as ((o: Record<string, unknown>) => T) | undefined) ?? ((o: Record<string, unknown>) => o as T);
+    readAll(def.path, ctrl.signal)
+      .then((r) => {
+        if (ctrl.signal.aborted) return;
+        setRows(r.items.map(map));
+        setMore(r.more);
       })
       .catch((e) => {
         if (!ctrl.signal.aborted) setError(e instanceof HiveProblem ? e : new HiveProblem(0, 'unavailable', String(e)));
       })
-      .finally(() => setLoading(false));
+      .finally(() => !ctrl.signal.aborted && setLoading(false));
     return () => ctrl.abort();
     // def.path identifies the resource; the fixture is static per definition.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [def.path, tick]);
+  }, [def.path, tick, connected, unserved]);
 
+  const source: Source = def.loadPublic ? (fromPublic ? 'live' : 'placeholder') : !connected ? 'placeholder' : unserved ? 'unserved' : 'live';
   const update = useCallback((id: string, patch: Partial<T>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r))), []);
   const add = useCallback((row: T) => setRows((rs) => [row, ...rs]), []);
   const remove = useCallback((id: string) => setRows((rs) => rs.filter((r) => r.id !== id)), []);
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { rows, source, loading, error, update, add, remove, reload };
+  return { rows, source, loading, error, more, update, add, remove, reload };
+}
+
+/** A list, following the cursor for a few pages. */
+export async function readAll(path: string, signal?: AbortSignal): Promise<{ items: Record<string, unknown>[]; more: boolean }> {
+  const items: Record<string, unknown>[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const r = await hiveRequest<{ data?: Record<string, unknown>[]; has_more?: boolean; next_cursor?: string | null }>(path, { query: { limit: 100, cursor }, signal });
+    items.push(...(r.data ?? []));
+    if (!r.has_more || !r.next_cursor) return { items, more: false };
+    cursor = r.next_cursor;
+  }
+  return { items, more: true };
 }
 
 /** A new ID in HIVE's format (prefix + 26 lowercase base32 characters), for records created on this page. */

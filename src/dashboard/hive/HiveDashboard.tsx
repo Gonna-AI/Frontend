@@ -38,6 +38,12 @@ import { GraphView } from "./graph";
 import { useLayout } from "./layout";
 import { MachineDetail, MachinesView } from "./machines";
 import ModuleView from "./modules";
+import { useConnected } from "./api/client";
+import LiveAdmin from "./workspace/live/LiveAdmin";
+import LiveHome from "./workspace/live/LiveHome";
+import LiveMachines from "./workspace/live/LiveMachines";
+import { NotServed } from "./workspace/live/NotServed";
+import LiveCalls from "./workspace/LiveCalls";
 import ResourceScreen from "./workspace/ResourceScreen";
 import { SCREENS } from "./workspace/registry";
 import { NAV, MODULE_SECTIONS, NAV_PRIMARY, isHub, sectionOf } from "./nav";
@@ -103,7 +109,9 @@ function SearchDialog({
   go: (section: string) => void;
 }) {
   const t = useT();
-  const { data, openDetail } = useHive();
+  const { data: demo, openDetail } = useHive();
+  // The demo plant is not searchable once a tenant is connected.
+  const data = useConnected() ? { ...demo, machines: [], alarms: [], workOrders: [], documents: [], parts: [] } : demo;
   const run = (fn: () => void) => {
     onClose();
     fn();
@@ -317,6 +325,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [openDetail]);
 
+  const connected = useConnected();
   const def = section !== null ? NAV[section] : undefined;
   useEffect(() => {
     document.title = `${def ? t(def.title) : brand.name} · ${brand.name}`;
@@ -324,8 +333,24 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
 
   const firstName = shownUser.name.split(/\s+/)[0] || shownUser.name;
 
+  // With a key connected, no screen may pass demo records off as the tenant's: each one reads the API or says it cannot.
+  const liveView = (): React.ReactNode => {
+    if (section === "") return <LiveHome go={go} />;
+    if (section === "machines") return <LiveMachines id={second} go={go} />;
+    if (section === "admin") return <LiveAdmin go={go} />;
+    if (section === "inbox")
+      return <ResourceScreen screen={SCREENS.notifications} area="sent" go={go} />;
+    if (section === "graph")
+      return <ResourceScreen screen={SCREENS.registry} go={go} />;
+    if (section === "settings" || section === "live" || isHub(section)) return null;
+    if (section !== null && section in SCREENS) return null;
+    return <NotServed />;
+  };
+
   let view: React.ReactNode;
-  if (section === "") view = <HomeView go={go} />;
+  const replaced = connected && section !== null ? liveView() : null;
+  if (replaced) view = replaced;
+  else if (section === "") view = <HomeView go={go} />;
   else if (section === "machines")
     view = second ? (
       <MachineDetail id={second} go={go} />
@@ -345,6 +370,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
   else if (section === "admin")
     view = <AdminView area={second ?? "tenant"} go={go} />;
   else if (section === "activity") view = <ActivityView />;
+  else if (section === "live") view = <LiveCalls />;
   else if (section === "settings")
     view = (
       <SettingsView
@@ -379,7 +405,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
 
   const onHome = section === "" || section === null;
   const machine =
-    first === "machines" && second
+    !connected && first === "machines" && second
       ? data.machines.find((m) => m.id === second)
       : undefined;
   const pageTitle = onHome
@@ -403,8 +429,10 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
 
   // Home, the module screens and Admin (which wraps its own old parts) are built from the shared components.
   const modern =
+    replaced !== null ||
     section === "" ||
     section === "admin" ||
+    section === "live" ||
     isHub(section) ||
     (section !== null && section in SCREENS) ||
     (section !== null &&
@@ -474,7 +502,7 @@ function Shell({ user, onSignOut, guest = false }: HiveDashboardProps) {
                 {searchOpen && (
                   <SearchDialog onClose={() => setSearchOpen(false)} go={go} />
                 )}
-                <DetailDrawer go={go} />
+                {!connected && <DetailDrawer go={go} />}
                 {toast && (
                   <div className="hd-toast" role="status">
                     {toast}

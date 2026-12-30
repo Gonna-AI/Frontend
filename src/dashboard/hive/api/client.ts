@@ -12,6 +12,8 @@
 
 export const HIVE_API_VERSION = '2026-11-01';
 
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
 const BASE = ((import.meta.env.VITE_HIVE_API_URL as string | undefined) ?? '/hive-api').replace(/\/+$/, '');
 
 let tokenProvider: (() => string | null | Promise<string | null>) | null = null;
@@ -19,7 +21,66 @@ let tokenProvider: (() => string | null | Promise<string | null>) | null = null;
 /** Called by the sign-in flow once HIVE user sessions exist. */
 export function setHiveToken(provider: typeof tokenProvider) {
   tokenProvider = provider;
+  if (!provider) tenantName = '';
+  epoch += 1;
+  listeners.forEach((l) => l());
 }
+
+let tenantName = '';
+let epoch = 0;
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
+/** Whether a key is connected; screens redraw when that changes. */
+export function useConnected(): boolean {
+  return useSyncExternalStore(subscribe, hasHiveCredentials);
+}
+
+export function useTenantName(): string {
+  return useSyncExternalStore(subscribe, () => tenantName);
+}
+
+/** Connects with a key after checking it against the API. Returns the refusing status, or 0 when connected. */
+export async function connectHive(key: string): Promise<number> {
+  // Checked before any screen is told: a refused key must not flash the dashboard into the connected state.
+  const accepted = (r: ProbeResult) => (r.status >= 200 && r.status < 300) || r.status === 403;
+  const tenant = await probeHive('/v1/tenants/current', false, key);
+  // The tenant record can be unavailable on its own (no directory), so the key's permissions settle it then.
+  const check = accepted(tenant) || tenant.status === 401 ? tenant : await probeHive('/v1/me/permissions', false, key);
+  if (!accepted(check)) return check.status || -1;
+  let name = '';
+  try {
+    const body = JSON.parse(tenant.body) as { name?: string; display_name?: string };
+    name = tenant.status === 200 ? String(body.name ?? body.display_name ?? '') : '';
+  } catch {
+    /* no tenant record */
+  }
+  tenantName = name;
+  setHiveToken(() => key);
+  return 0;
+}
+
+/** `METHOD /path/{template}` of every operation the API publishes, or null while unknown. */
+export function useServed(): Set<string> | null {
+  const [served, setServed] = useState<Set<string> | null>(servedCache);
+  useEffect(() => {
+    if (servedCache) return;
+    let live = true;
+    void fetchOpenApi().then((doc) => {
+      if (!doc?.paths) return;
+      servedCache = new Set(Object.entries(doc.paths).flatMap(([path, item]) => Object.keys(item).map((m) => `${m.toUpperCase()} ${path}`)));
+      if (live) setServed(servedCache);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return served;
+}
+let servedCache: Set<string> | null = null;
 
 export function hasHiveCredentials(): boolean {
   return tokenProvider !== null;
@@ -78,10 +139,40 @@ export async function hiveRequest<T>(path: string, opts: RequestOptions = {}): P
     } catch {
       /* not a problem document */
     }
-    throw new HiveProblem(res.status, p.code ?? 'unavailable', p.title ?? res.statusText, p.detail, p.request_id ?? res.headers.get('Hive-Request-Id') ?? undefined);
+    const fields = (p as { errors?: { pointer?: string; field?: string; detail?: string; message?: string; code?: string }[] }).errors;
+    const more = fields?.map((e) => `${e.pointer ?? e.field ?? ''} ${e.detail ?? e.message ?? e.code ?? ''}`.trim()).join('; ');
+    throw new HiveProblem(res.status, p.code ?? 'unavailable', p.title ?? res.statusText, more ? `${p.detail ?? ''} (${more})` : p.detail, p.request_id ?? res.headers.get('Hive-Request-Id') ?? undefined);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+export interface ProbeResult {
+  /** 0 when the request never got an answer. */
+  status: number;
+  ms: number;
+  body: string;
+}
+
+/** One GET, reported as it came back (status, time, body), for the live calls page. The key is sent only when the operation needs it. */
+export async function probeHive(path: string, isPublic: boolean, key?: string): Promise<ProbeResult> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'Hive-Version': HIVE_API_VERSION };
+  const token = key ?? (!isPublic && tokenProvider ? await tokenProvider() : null);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const t0 = performance.now();
+  try {
+    const res = await fetch(BASE + path, { headers, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    let body = text;
+    try {
+      body = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      /* not JSON */
+    }
+    return { status: res.status, ms: Math.round(performance.now() - t0), body };
+  } catch {
+    return { status: 0, ms: Math.round(performance.now() - t0), body: '' };
+  }
 }
 
 /* ---------- the public operations, live today ---------- */
@@ -139,4 +230,12 @@ export async function fetchHiveStatus(signal?: AbortSignal): Promise<HiveStatus>
   let operations: number | undefined;
   if (doc?.paths) operations = Object.values(doc.paths).reduce((n, item) => n + Object.keys(item).filter((m) => ['get', 'post', 'put', 'patch', 'delete'].includes(m)).length, 0);
   return { reachable: true, live: health.status === 'ok', ready: Boolean(ready), version: doc?.info?.version, operations, checkedAt: new Date(), latencyMs };
+}
+
+/** The current ETag of a record, for the If-Match of an update or delete. */
+export async function readEtag(path: string): Promise<string | undefined> {
+  const token = tokenProvider ? await tokenProvider() : null;
+  if (!token) return undefined;
+  const res = await fetch(BASE + path, { headers: { 'Hive-Version': HIVE_API_VERSION, Authorization: `Bearer ${token}` }, credentials: 'omit', cache: 'no-store' });
+  return res.headers.get('ETag') ?? undefined;
 }
